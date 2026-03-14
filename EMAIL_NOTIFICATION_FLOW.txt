@@ -1,0 +1,227 @@
+╔═══════════════════════════════════════════════════════════════════════════╗
+║       SMART LEGAL DOCUMENT MANAGER - EMAIL NOTIFICATION FLOW              ║
+╚═══════════════════════════════════════════════════════════════════════════╝
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                              YOUR SETUP                                     │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  .env file:                                                                 │
+│  ┌─────────────────────────────────────────────────────────────────────┐   │
+│  │ ENABLE_EMAIL_NOTIFICATIONS=True                                     │   │
+│  │ NOTIFICATION_EMAIL=your-email@gmail.com                            │   │
+│  │ SMTP_SERVER=smtp.gmail.com                                         │   │
+│  │ SMTP_PORT=587                                                      │   │
+│  │ SMTP_USERNAME=your-email@gmail.com                                │   │
+│  │ SMTP_PASSWORD=<app-password>                                       │   │
+│  │ SMTP_FROM_NAME=Legal Document Manager                             │   │
+│  └─────────────────────────────────────────────────────────────────────┘   │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      DOCUMENT UPDATE FLOW                                   │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  1️⃣  User Creates Document (v1)                                            │
+│      POST /api/documents                                                    │
+│      ├─ Title: "Service Agreement"                                         │
+│      ├─ Content: "Original terms..."                                       │
+│      └─ Created by: alice@firm.com                                         │
+│          ↓                                                                  │
+│      ✅ Saved to database                                                  │
+│      ✉️  Initial version (no notification sent)                            │
+│                                                                              │
+│  2️⃣  User Updates Document (v2)                                            │
+│      POST /api/documents/1/versions                                         │
+│      ├─ New content: "Original terms...\n\nNew clause added"              │
+│      ├─ Created by: bob@firm.com                                           │
+│      └─ Change summary: "Added liability clause"                           │
+│          ↓                                                                  │
+│      DiffEngine compares v1 vs v2                                           │
+│      ├─ Added lines: 3                                                     │
+│      ├─ Removed lines: 0                                                   │
+│      ├─ Similarity: 88.5%                                                  │
+│      └─ Is Significant?: YES (88.5% < 90%)                                │
+│          ↓                                                                  │
+│      3️⃣  Notification Triggered ✅                                         │
+│          ├─ Significance Check: PASSED ✅                                  │
+│          ├─ Email Enabled?: YES ✅                                         │
+│          └─ Email Address Available?: YES ✅                               │
+│              ↓                                                              │
+│          Async Background Thread Started                                    │
+│          ├─ Function: send_significant_change_notification()               │
+│          ├─ Thread ID: <random>                                            │
+│          └─ Non-blocking: API responds immediately ✅                      │
+│              ↓                                                              │
+│      4️⃣  API Response (Instant) ⚡                                         │
+│          {                                                                  │
+│            "version_number": 2,                                             │
+│            "is_significant": true,                                          │
+│            "created_at": "2026-03-15T10:30:00"                            │
+│          }                                                                  │
+│          ✅ User sees success immediately!                                 │
+│          ← No waiting for email!                                            │
+│                                                                              │
+│  5️⃣  Background Thread Processing 🔄                                       │
+│      (Happens independently)                                                │
+│      ├─ Get document: "Service Agreement"                                  │
+│      ├─ Prepare email subject: "[Legal Docs] Service Agreement Updated (v2)"│
+│      ├─ Build HTML email body:                                             │
+│      │  ├─ Document name: "Service Agreement"                              │
+│      │  ├─ Version info: "1 → 2"                                          │
+│      │  ├─ Modified by: "bob@firm.com"                                     │
+│      │  └─ Changes: "3 line(s) added"                                      │
+│      ├─ Connect to SMTP: smtp.gmail.com:587                               │
+│      ├─ Authenticate with credentials ✅                                   │
+│      ├─ Send email to: your-email@gmail.com                                │
+│      └─ Log result: "✉️ Email sent successfully"                          │
+│          ↓                                                                  │
+│  6️⃣  Email Arrives in Your Inbox! 📧                                       │
+│      ┌────────────────────────────────────────────────┐                   │
+│      │ From: Legal Document Manager                   │                   │
+│      │       <your-email@gmail.com>                   │                   │
+│      │                                                │                   │
+│      │ To: your-email@gmail.com                       │                   │
+│      │                                                │                   │
+│      │ Subject: [Legal Docs] Service Agreement        │                   │
+│      │          Updated (v2)                          │                   │
+│      │                                                │                   │
+│      │ ────────────────────────────────────────────── │                   │
+│      │                                                │                   │
+│      │ 📝 Legal Document Updated                      │                   │
+│      │                                                │                   │
+│      │ Document: Service Agreement                    │                   │
+│      │ Document ID: 1                                 │                   │
+│      │ Version: 1 → 2                                 │                   │
+│      │ Modified by: bob@firm.com                      │                   │
+│      │ Date & Time: 2026-03-15 10:30:00              │                   │
+│      │                                                │                   │
+│      │ Changes Summary:                               │                   │
+│      │ 3 line(s) added                                │                   │
+│      │                                                │                   │
+│      └────────────────────────────────────────────────┘                   │
+│                                                                              │
+│  ✅ DONE! You've been notified!                                             │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      SIGNIFICANCE DETECTION LOGIC                           │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  Change is SIGNIFICANT if:                                                  │
+│  ✅ Content is different                                                   │
+│  ✅ Not just whitespace changes                                            │
+│  ✅ Similarity is < 90%                                                    │
+│  → Email notification SENT ✉️                                              │
+│                                                                              │
+│  Change is NOT significant if:                                              │
+│  ❌ Content is identical                                                   │
+│  ❌ Only trailing spaces added                                             │
+│  ❌ Only indentation changed                                               │
+│  ❌ Only blank lines added/removed                                         │
+│  ❌ Similarity is > 90%                                                    │
+│  → Email notification SKIPPED 🚫                                            │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      TIMELINE EXAMPLE                                       │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  10:30:00  User clicks "Upload v2"                                          │
+│            ↓                                                                 │
+│  10:30:00  API receives request                                             │
+│            ↓                                                                 │
+│  10:30:00  Compare v1 vs v2                                                 │
+│            ↓                                                                 │
+│  10:30:00  Detect significance                                              │
+│            ↓                                                                 │
+│  10:30:01  Background thread started                                        │
+│            ↓                                                                 │
+│  10:30:01  ⚡ API returns success (non-blocking)                           │
+│            User sees: "Document updated successfully!" ✅                   │
+│            ↓                                                                 │
+│  10:30:02  Background: Connect to SMTP                                      │
+│            ↓                                                                 │
+│  10:30:03  Background: Authenticate                                         │
+│            ↓                                                                 │
+│  10:30:04  Background: Send email                                           │
+│            ↓                                                                 │
+│  10:30:05  📧 Email arrives in your inbox!                                 │
+│            You receive notification                                         │
+│                                                                              │
+│  ⏱️  Total time for user: ~1ms (instant response)                          │
+│  ⏱️  Email delivery: ~5 seconds (in background)                            │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      KEY FEATURES                                           │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ⚡ Non-Blocking                                                            │
+│     User doesn't wait for email to send                                     │
+│     Notification happens in background thread                               │
+│                                                                              │
+│  🔒 Secure                                                                  │
+│     Uses TLS encryption (port 587)                                          │
+│     Credentials stored in .env (not in code)                                │
+│     App passwords recommended (more secure)                                 │
+│                                                                              │
+│  🧠 Smart                                                                   │
+│     Only notifies about significant changes                                 │
+│     Prevents notification spam                                              │
+│     Respects lawyer workflow                                                │
+│                                                                              │
+│  🎯 Focused                                                                 │
+│     Sends to one email address                                              │
+│     Rich HTML formatting                                                    │
+│     Clear subject line                                                      │
+│                                                                              │
+│  🔧 Flexible                                                                │
+│     Works with Gmail, Outlook, corporate email                              │
+│     Can be disabled if not needed                                           │
+│     Easy to extend for Slack/Teams                                          │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      SERVER LOGS EXAMPLE                                    │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  2026-03-15 10:30:01,123 - app.main - INFO - Initializing database...     │
+│  2026-03-15 10:30:01,456 - app.main - INFO - Database initialized         │
+│  INFO:     Application startup complete.                                    │
+│  INFO:     Uvicorn running on http://0.0.0.0:8000                         │
+│  ...                                                                        │
+│  2026-03-15 10:30:25,789 - app.routes - INFO - NOTIFICATION: 📝 Legal    │
+│  Document Updated                                                           │
+│  Document: Service Agreement (ID: 1)                                        │
+│  Version: 1 → 2                                                             │
+│  Modified by: bob@firm.com                                                  │
+│  Time: 2026-03-15T10:30:25.789000                                          │
+│  Summary: 3 line(s) added                                                   │
+│  2026-03-15 10:30:26,234 - app.services.notification_service - INFO -     │
+│  Connecting to SMTP server: smtp.gmail.com:587                             │
+│  2026-03-15 10:30:27,567 - app.services.notification_service - INFO -     │
+│  ✉️ Email sent successfully to your-email@gmail.com                       │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+QUICK SUMMARY:
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+✅ SETUP: Edit .env + add email credentials
+✅ RUN: Restart server (python main.py)
+✅ TEST: Create document → Update it → Check email
+✅ DONE: You receive notifications instantly!
+
+The system is designed so:
+• Users see "Success" immediately (< 1 second)
+• Email sends in background (within seconds)
+• No data loss or corruption
+• Smart filtering prevents notification spam
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
